@@ -1,0 +1,64 @@
+#!/bin/sh
+# Load the ldd3 modules at boot and remove them at shutdown
+
+mode="664"
+group="staff"
+
+# make_node <node name> <major> <minor>
+make_node()
+{
+    rm -f /dev/$1
+    mknod /dev/$1 c $2 $3
+    chgrp $group /dev/$1
+    chmod $mode /dev/$1
+}
+
+# get_major <module name>: look up the number the kernel gave the driver
+get_major()
+{
+    awk -v name="$1" '$2 == name {print $1}' /proc/devices
+}
+
+start_scull()
+{
+    modprobe scull || return 1
+    major=$(get_major scull)
+    for i in 0 1 2 3
+    do
+        make_node scull$i $major $i
+        make_node scullpipe$i $major $((i + 4))
+    done
+    ln -sf scull0 /dev/scull
+    ln -sf scullpipe0 /dev/scullpipe
+    make_node scullsingle $major 8
+    make_node sculluid $major 9
+    make_node scullwuid $major 10
+    make_node scullpriv $major 11
+}
+
+start_faulty()
+{
+    modprobe faulty || return 1
+    make_node faulty $(get_major faulty) 0
+}
+
+case "$1" in
+    start)
+        echo "Loading ldd modules"
+        start_scull
+        start_faulty
+        modprobe hello
+        ;;
+    stop)
+        echo "Removing ldd modules"
+        rmmod hello
+        rmmod faulty && rm -f /dev/faulty
+        rmmod scull && rm -f /dev/scull*
+        ;;
+    *)
+        echo "Usage: $0 {start|stop}"
+        exit 1
+        ;;
+esac
+
+exit 0
